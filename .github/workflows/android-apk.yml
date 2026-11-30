@@ -5,6 +5,9 @@
 # Google xaritasi uchun repo sozlamalarida Actions secret kerak: GOOGLE_MAPS_ANDROID_KEY
 # (Settings → Secrets and variables → Actions). Bo'lmasa APK yig'iladi, lekin xarita kulrang chiqadi.
 # Imzo — Expo shablonidagi debug.keystore (SHA-1 5E:8F:16:...): Google Cloud'dagi kalit cheklovi shunga mos.
+# Xuddi shu kalit Play yig'ilishida ham ishlatiladi, shuning uchun cheklovda Play'ning ilova imzolari ham bor:
+# uz.yums.taxi 31:DD:E6:..., uz.yums.driver 8A:E0:9E:... (Play Console → Подписи приложений). Ularsiz Play'dan
+# o'rnatilgan ilovada xarita kulrang bo'ladi.
 name: Android APK
 
 on:
