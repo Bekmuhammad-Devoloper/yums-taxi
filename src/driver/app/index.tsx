@@ -31,8 +31,10 @@ import { tr, tx, trPlace, route, flipRTL } from '@/lib/i18n';
 // panel ikonkalari ranglari
 const AMBER = '#F5A524';
 const RED = '#E5484D';
-const BLUE = '#3B82F6';
-const TEAL = '#14B8A6';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+/** Talab ishorasi xaritada shuncha vaqt turadi, keyin yo'qoladi */
+const HINT_MS = 6000;
 
 const PAY: Record<string, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
   cash: { label: tx('Naqd'), icon: 'cash-outline' },
@@ -143,6 +145,26 @@ function DriverHome() {
       icon: 'time', tone: USUAL_COLOR,
     }
     : { title: tr("Hozircha gavjum hudud yo'q"), sub: tr("Talab paydo bo'lsa, xaritada ko'rinadi"), icon: 'leaf-outline' };
+  // Ishora doim ekranda turmaydi: bir necha soniya ko'rinib, so'ng yo'qoladi. Yana chiqadi — talab xaritasi
+  // (olov tugmasi) qayta yoqilganda yoki haydovchi yuqori talab hududiga kirganda/chiqqanda.
+  // hududlar hali yuklanmagan bo'lsa ('wait') — kutiladi, aks holda ishora «gavjum hudud yo'q» bilan chiqib ketardi
+  const hintKey = !demand ? null : !d.zones.length ? 'wait' : hereSurge > 1 ? 'here' : 'area';
+  const lastHint = useRef<string | null>(null);
+  const [hintOn, setHintOn] = useState(false);
+  const [hintFade] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (!hintKey) lastHint.current = null;
+    if (!hintKey || hintKey === 'wait' || !showZones || lastHint.current === hintKey) return;
+    lastHint.current = hintKey;
+    setHintOn(true);
+    hintFade.setValue(0);
+    Animated.timing(hintFade, { toValue: 1, duration: 250, useNativeDriver: true }).start();
+    const t = setTimeout(() => {
+      Animated.timing(hintFade, { toValue: 0, duration: 400, useNativeDriver: true }).start(({ finished }) => { if (finished) setHintOn(false); });
+    }, HINT_MS);
+    // taklif yoki safar boshlansa ishora qaytib chiqmaydi — u allaqachon ko'rsatilgan
+    return () => { clearTimeout(t); setHintOn(false); };
+  }, [hintKey, showZones, hintFade]);
   // ishora bosilganda: eng yaqin gavjum joyga, bo'lmasa barcha jonli hududlarga, bo'lmasa odatda gavjum joyga
   const goToDemand = () => {
     if (hereSurge > 1) return;
@@ -196,9 +218,10 @@ function DriverHome() {
 
       <StatusBanner top={insets.top + (trip ? 158 : 70)} />
 
-      {/* Talab haqida ishora: ikki qatorda — asosiy gap va izoh (kesilmaydi); bosilsa xarita o'sha joyga boradi */}
-      {showZones && (
-        <Pressable onPress={goToDemand} style={[styles.hint, { bottom: sheetH + 30, backgroundColor: c.surface }]} accessibilityRole="button" accessibilityLabel={`${hint.title}. ${hint.sub}`}>
+      {/* Talab haqida ishora: ikki qatorda — asosiy gap va izoh; bosilsa xarita o'sha joyga boradi. Bir necha
+          soniyadan keyin yo'qoladi (talab hududlari xaritada qoladi, olov tugmasi ishorani qayta chiqaradi) */}
+      {showZones && hintOn && (
+        <AnimatedPressable onPress={goToDemand} style={[styles.hint, { bottom: sheetH + 30, backgroundColor: c.surface, opacity: hintFade, transform: [{ translateY: hintFade.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }]} accessibilityRole="button" accessibilityLabel={`${hint.title}. ${hint.sub}`}>
           <View style={[styles.hintDot, { backgroundColor: hint.tone ?? c.surface3 }]}>
             <Ionicons name={hint.icon} size={15} color={hint.tone ? '#fff' : c.text} />
           </View>
@@ -207,7 +230,7 @@ function DriverHome() {
             <Txt v="tiny" muted numberOfLines={1} maxFontSizeMultiplier={1.2}>{hint.sub}</Txt>
           </View>
           {hereSurge <= 1 && d.zones.length > 0 && <Ionicons name="chevron-forward" size={16} color={c.faint} />}
-        </Pressable>
+        </AnimatedPressable>
       )}
 
       {/* Tirbandlik */}
@@ -456,26 +479,29 @@ function HomePanel() {
         </Pressable>
       )}
 
-      {/* asosiy ko'rsatkichlar: uchtasi teng kartada, hech biri ekran chetida kesilmaydi */}
-      <View style={styles.tiles}>
-        <Tile icon="flash" tint={activityColor(d.activity)} label={tr('Faollik')} onPress={() => go('/quality')}>
-          <Fit style={[styles.tValue, { color: activityColor(d.activity) }]} min={0.5}>{d.activity}</Fit>
-          <View style={[styles.wBar, { backgroundColor: c.surface3 }]}><View style={{ width: `${d.activity}%`, height: 4, borderRadius: 2, backgroundColor: activityColor(d.activity) }} /></View>
-        </Tile>
-        <Tile icon="wallet" tint={BLUE} label={tr('Bugun')} onPress={() => go('/earnings')}>
-          <Fit style={[styles.tValue, { color: c.text, fontSize: fitSize(groupDigits(d.today.sum)) }]} min={0.5}>{groupDigits(d.today.sum)}</Fit>
-          <Fit style={[styles.tUnit, { color: c.muted }]}>{tr("so'm · {count} ta", { count: d.today.count })}</Fit>
-        </Tile>
-        <Tile icon="time" tint={VIOLET} label={tr('Liniyada')} onPress={() => go('/earnings')}>
-          <Fit style={[styles.tValue, { color: c.text, fontSize: fitSize(hm) }]} min={0.5}>{hm}</Fit>
-          <Fit style={[styles.tUnit, { color: c.muted }]}>{tr('bugun')}</Fit>
-        </Tile>
+      {/* bugungi ko'rsatkichlar: bitta kartada, ustunlar ingichka chiziq bilan ajratilgan — rangli ikonkalarsiz,
+          rang faqat ma'noli joyda (faollik darajasi) */}
+      <View style={[styles.stats, { backgroundColor: c.surface2 }]}>
+        <Stat label={tr('Faollik')} onPress={() => go('/quality')}>
+          <Fit style={[styles.statValue, { color: activityColor(d.activity) }]} min={0.5}>{d.activity}</Fit>
+          <View style={[styles.wBar, { backgroundColor: alpha(c.text, 0.08) }]}><View style={{ width: `${d.activity}%`, height: 3, borderRadius: 2, backgroundColor: activityColor(d.activity) }} /></View>
+        </Stat>
+        <View style={[styles.statSep, { backgroundColor: alpha(c.text, 0.08) }]} />
+        <Stat label={tr('Bugun')} onPress={() => go('/earnings')}>
+          <Fit style={[styles.statValue, { color: c.text, fontSize: fitSize(groupDigits(d.today.sum)) }]} min={0.5}>{groupDigits(d.today.sum)}</Fit>
+          <Fit style={[styles.statSub, { color: c.muted }]}>{tr("so'm · {count} ta", { count: d.today.count })}</Fit>
+        </Stat>
+        <View style={[styles.statSep, { backgroundColor: alpha(c.text, 0.08) }]} />
+        <Stat label={tr('Liniyada')} onPress={() => go('/earnings')}>
+          <Fit style={[styles.statValue, { color: c.text, fontSize: fitSize(hm) }]} min={0.5}>{hm}</Fit>
+          <Fit style={[styles.statSub, { color: c.muted }]}>{tr('bugun')}</Fit>
+        </Stat>
       </View>
-      {/* tezkor o'tishlar: reyting, «Uyga» rejimi, tariflar */}
-      <View style={styles.tiles}>
-        <Chip icon="star" tint={AMBER} text={d.rating.toFixed(2)} label={tr('Reyting')} onPress={() => go('/quality')} />
-        <Chip icon="home" tint={TEAL} text={d.homeDest ? trPlace(d.homeDest.title) : tr('Uyga')} label={tr("Uyga yo'nalish")} active={!!d.homeDest} onPress={() => setHomeSheet(true)} />
-        <Chip icon="car-sport" tint={ORANGE} text={tariffNames.length ? (tariffNames.length > 1 ? `${tariffNames[0]} +${tariffNames.length - 1}` : tariffNames[0]) : tr('Tariflar')} label={tr('Tariflar')} onPress={() => go('/profile')} />
+      {/* tezkor o'tishlar: reyting, «Uyga» rejimi, tariflar — bir xil oddiy tugmalar */}
+      <View style={styles.actions}>
+        <QuickAction icon="star" iconColor={AMBER} text={d.rating.toFixed(2)} label={tr('Reyting')} onPress={() => go('/quality')} />
+        <QuickAction icon={d.homeDest ? 'home' : 'home-outline'} text={d.homeDest ? trPlace(d.homeDest.title) : tr('Uyga')} label={tr("Uyga yo'nalish")} active={!!d.homeDest} onPress={() => setHomeSheet(true)} />
+        <QuickAction icon="car-outline" text={tariffNames.length ? (tariffNames.length > 1 ? `${tariffNames[0]} +${tariffNames.length - 1}` : tariffNames[0]) : tr('Tariflar')} label={tr('Tariflar')} onPress={() => go('/profile')} />
       </View>
 
       <PaySheet visible={d.payPrompt} onClose={() => setPayPrompt(false)} />
@@ -515,7 +541,7 @@ function HomePanel() {
 type IconName = keyof typeof Ionicons.glyphMap;
 
 /** Uzun qiymat (katta summa, «12 s 45 d») kartaga sig'ishi uchun shrift kichrayadi */
-const fitSize = (text: string) => (text.length > 10 ? 14 : text.length > 8 ? 16 : 19);
+const fitSize = (text: string) => (text.length > 10 ? 15 : text.length > 8 ? 17 : 21);
 
 /** Bosh paneldagi kartalar telefonning katta shrifti bilan ham buzilmasligi uchun: shrift ko'pi bilan
  *  shuncha kattalashadi, sig'masa — kesilmasdan kichrayadi (kichik ekran, ruscha uzun so'zlar) */
@@ -525,25 +551,25 @@ function Fit({ style, min = 0.7, children }: { style: StyleProp<TextStyle>; min?
   return <Text style={style} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={min} maxFontSizeMultiplier={TILE_SCALE}>{children}</Text>;
 }
 
-function Tile({ icon, tint, label, children, onPress }: { icon: IconName; tint: string; label: string; children: React.ReactNode; onPress?: () => void }) {
+/** Ko'rsatkichlar kartasining bitta ustuni: kichik nom, katta qiymat, ostida izoh */
+function Stat({ label, children, onPress }: { label: string; children: React.ReactNode; onPress?: () => void }) {
   const { colors: c } = useStore();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.tile, { backgroundColor: c.surface2, transform: [{ scale: pressed ? 0.97 : 1 }] }]} accessibilityLabel={label}>
-      <Row gap={6}>
-        <View style={[styles.tIcon, { backgroundColor: alpha(tint, 0.16) }]}><Ionicons name={icon} size={13} color={tint} /></View>
-        <View style={{ flex: 1, minWidth: 0 }}><Fit style={[styles.tLabel, { color: c.muted }]}>{label}</Fit></View>
-      </Row>
-      <View style={{ flex: 1, justifyContent: 'flex-end' }}>{children}</View>
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.stat, { opacity: pressed ? 0.55 : 1 }]} accessibilityRole="button" accessibilityLabel={label}>
+      <Fit style={[styles.statLabel, { color: c.muted }]}>{label}</Fit>
+      {children}
     </Pressable>
   );
 }
 
-function Chip({ icon, tint, text, label, onPress, active }: { icon: IconName; tint: string; text: string; label: string; onPress?: () => void; active?: boolean }) {
+/** Tezkor o'tish tugmasi: oq fon, ingichka chegara, ikonka matn rangida; yoqilgan holatda — urg'u rangida */
+function QuickAction({ icon, iconColor, text, label, onPress, active }: { icon: IconName; iconColor?: string; text: string; label: string; onPress?: () => void; active?: boolean }) {
   const { colors: c } = useStore();
+  const fg = active ? c.accent : c.text;
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.chip, { backgroundColor: active ? alpha(tint, 0.14) : c.surface2, borderColor: active ? alpha(tint, 0.45) : 'transparent', transform: [{ scale: pressed ? 0.97 : 1 }] }]} accessibilityLabel={label}>
-      <View style={[styles.chipIcon, { backgroundColor: alpha(tint, active ? 0.24 : 0.16) }]}><Ionicons name={icon} size={14} color={tint} /></View>
-      <View style={{ flexShrink: 1, minWidth: 0 }}><Fit style={[styles.chipText, { color: active ? tint : c.text }]}>{text}</Fit></View>
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.action, { backgroundColor: active ? alpha(c.accent, 0.08) : pressed ? c.surface2 : c.surface, borderColor: active ? alpha(c.accent, 0.5) : c.line }]} accessibilityRole="button" accessibilityLabel={label}>
+      <Ionicons name={icon} size={17} color={iconColor ?? (active ? c.accent : c.muted)} />
+      <View style={{ flexShrink: 1, minWidth: 0 }}><Fit style={[styles.actionText, { color: fg }]}>{text}</Fit></View>
     </Pressable>
   );
 }
@@ -853,19 +879,19 @@ const styles = StyleSheet.create({
   pulseWrap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   pulseRing: { position: 'absolute', width: 30, height: 30, borderRadius: 15, borderWidth: 3 },
   pulseDot: { width: 14, height: 14, borderRadius: 7 },
-  tiles: { flexDirection: 'row', gap: 8 },
-  tile: { flex: 1, minWidth: 0, minHeight: 86, borderRadius: 18, paddingHorizontal: 10, paddingTop: 10, paddingBottom: 10, gap: 4 },
-  tIcon: { width: 22, height: 22, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
-  tLabel: { flexShrink: 1, fontFamily: F.semi, fontSize: 12 },
-  tValue: { fontFamily: F.heavy, fontSize: 19, letterSpacing: -0.4 },
-  tUnit: { fontFamily: F.semi, fontSize: 11.5, marginTop: -1 },
-  chip: { flex: 1, minWidth: 0, minHeight: 44, borderRadius: 15, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 7 },
-  chipIcon: { width: 26, height: 26, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  chipText: { flexShrink: 1, fontFamily: F.bold, fontSize: 13.5 },
+  stats: { flexDirection: 'row', alignItems: 'stretch', borderRadius: 18, paddingVertical: 12 },
+  stat: { flex: 1, minWidth: 0, paddingHorizontal: 14, gap: 3 },
+  statSep: { width: 1, marginVertical: 2 },
+  statLabel: { fontFamily: F.semi, fontSize: 12.5 },
+  statValue: { fontFamily: F.heavy, fontSize: 21, letterSpacing: -0.5 },
+  statSub: { fontFamily: F.semi, fontSize: 11.5, marginTop: -2 },
+  actions: { flexDirection: 'row', gap: 8 },
+  action: { flex: 1, minWidth: 0, minHeight: 46, borderRadius: 14, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8 },
+  actionText: { flexShrink: 1, fontFamily: F.bold, fontSize: 14 },
   blockIcon: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   docBar: { flexDirection: 'row', gap: 4, marginTop: 6 },
   docSeg: { flex: 1, height: 4, borderRadius: 2 },
-  wBar: { height: 4, borderRadius: 2, marginTop: 6, overflow: 'hidden' },
+  wBar: { height: 3, borderRadius: 2, marginTop: 7, overflow: 'hidden' },
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14 },
   // taklif
   tag: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10 },
