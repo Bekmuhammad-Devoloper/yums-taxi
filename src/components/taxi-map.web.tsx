@@ -9,7 +9,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { CAR_TOP } from '@/lib/cars';
 import type { LatLng } from '@/lib/data';
-import { bearing } from '@/lib/geo';
+import { bearing, routeGaps } from '@/lib/geo';
 import { useStore } from '@/lib/store';
 import { tr, tx } from '@/lib/i18n';
 
@@ -354,7 +354,7 @@ export default function TaxiMap(props: TaxiMapProps) {
   const { dark } = useStore();
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
-  const layers = useRef<{ pickup?: L.Marker; dest?: L.Marker; driver?: L.Marker; route?: L.LayerGroup; approach?: L.Polyline; nearby: L.Marker[]; fleet: Map<string, L.Marker>; zones?: L.LayerGroup; radar?: L.Marker; me?: L.Marker; meAcc?: L.Circle }>({ nearby: [], fleet: new Map() });
+  const layers = useRef<{ pickup?: L.Marker; dest?: L.Marker; driver?: L.Marker; route?: L.LayerGroup; gaps?: L.LayerGroup; approach?: L.Polyline; nearby: L.Marker[]; fleet: Map<string, L.Marker>; zones?: L.LayerGroup; radar?: L.Marker; me?: L.Marker; meAcc?: L.Circle }>({ nearby: [], fleet: new Map() });
   const cb = useRef({ onCenterChange, onDragStart });
   const pads = useRef({ topPad, bottomPad });
   const [offline, setOffline] = useState(false);
@@ -535,6 +535,18 @@ export default function TaxiMap(props: TaxiMapProps) {
     ]).addTo(m);
     drawIn(main);
   }, [route, dark]);
+
+  // Belgi bilan yo'l uchi orasidagi punktir (yo'l eng yaqin ko'chadan boshlanadi)
+  useEffect(() => {
+    const m = map.current, l = layers.current;
+    if (!m) return;
+    l.gaps?.remove();
+    l.gaps = undefined;
+    const gaps = routeGaps(route, showPickup ? pickup : null, destination);
+    if (!gaps.length) return;
+    const color = dark ? '#FFC800' : '#0F1E3D';
+    l.gaps = L.layerGroup(gaps.map(([a, b]) => L.polyline([ll(a), ll(b)], { color, weight: 4, dashArray: '2 9', lineCap: 'round', interactive: false }))).addTo(m);
+  }, [route, pickup, destination, showPickup, dark]);
 
   // Haydovchining kelish yo'li (punktir)
   useEffect(() => {

@@ -6,7 +6,7 @@ import MapView, { Circle, Marker, Polygon, Polyline, type Region } from 'react-n
 
 import { CAR_TOP } from '@/lib/cars';
 import type { LatLng } from '@/lib/data';
-import { bearing } from '@/lib/geo';
+import { bearing, routeGaps } from '@/lib/geo';
 import { useStore } from '@/lib/store';
 import { darkMapStyle, lightMapStyle } from '@/lib/theme';
 
@@ -114,6 +114,8 @@ export default function TaxiMap(props: TaxiMapProps) {
   const { colors: c, dark } = useStore();
   const map = useRef<MapView>(null);
   const heat = useMemo(() => (zones ?? []).flatMap(heatRings), [zones]);
+  // belgi bilan yo'l uchi orasidagi punktir (yo'l eng yaqin ko'chadan boshlanadi)
+  const gaps = useMemo(() => routeGaps(route, showPickup ? pickup : null, destination), [route, pickup, destination, showPickup]);
 
   useImperativeHandle(ref, () => ({
     // navigator rejimidan keyin xarita shimolga qaytadi va qiyalik olinadi
@@ -185,6 +187,9 @@ export default function TaxiMap(props: TaxiMapProps) {
       )}
       {route && route.length > 1 && <Polyline coordinates={route} strokeColor={dark ? '#0B0E13' : '#FFFFFF'} strokeWidth={10} />}
       {route && route.length > 1 && <Polyline coordinates={route} strokeColor={dark ? '#FFC800' : '#0F1E3D'} strokeWidth={6} />}
+      {gaps.map(([a, b], i) => (
+        <Polyline key={`gap${i}`} coordinates={[a, b]} strokeColor={dark ? '#FFC800' : '#0F1E3D'} strokeWidth={4} lineDashPattern={[8, 10]} />
+      ))}
 
       {searching && pickup && <Circle center={pickup} radius={350} strokeColor="rgba(255,200,0,0.6)" strokeWidth={2} fillColor="rgba(255,200,0,0.15)" />}
       {showPickup && pickup && (

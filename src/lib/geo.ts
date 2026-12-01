@@ -57,6 +57,31 @@ export function pointAt(pts: LatLng[], t: number): LatLng {
   return pts[pts.length - 1];
 }
 
+/**
+ * Marshrut uchlari bilan xaritadagi belgilar orasidagi bo'sh joy. Server yo'lni eng yaqin ko'chadan boshlaydi
+ * (masalan, bog' o'rtasidagi olish nuqtasidan emas), shuning uchun belgi bilan chiziq orasida uzilish qoladi —
+ * uni punktir bilan ulaymiz. Yo'lning oxiri eng yaqin belgiga ulanadi (haydovchining kelish yo'lida — olish
+ * nuqtasiga, narx tanlash va safarda — manzilga); boshi faqat yo'l olish nuqtasidan boshlansa unga ulanadi.
+ * Juda yaqin (ko'rinmaydigan) va juda uzoq (bu yo'lga tegishli bo'lmagan) belgilar ulanmaydi.
+ */
+export function routeGaps(route: LatLng[] | undefined, pickup?: LatLng | null, destination?: LatLng | null, minKm = 0.008, maxKm = 0.5): [LatLng, LatLng][] {
+  if (!route || route.length < 2) return [];
+  const first = route[0];
+  const last = route[route.length - 1];
+  const fits = (a: LatLng, b: LatLng) => {
+    const d = distanceKm(a, b);
+    return d > minKm && d < maxKm;
+  };
+  const gaps: [LatLng, LatLng][] = [];
+  if (pickup && distanceKm(first, pickup) < distanceKm(last, pickup) && fits(pickup, first)) gaps.push([pickup, first]);
+  const marks = [pickup, destination].filter((p): p is LatLng => !!p);
+  if (marks.length) {
+    const end = marks.reduce((a, b) => (distanceKm(last, b) < distanceKm(last, a) ? b : a));
+    if (fits(last, end)) gaps.push([last, end]);
+  }
+  return gaps;
+}
+
 export type RouteInfo = { coords: LatLng[]; km: number; min: number };
 
 /** Server marshrutlari Google Encoded Polyline (aniqlik 5) ko'rinishida keladi */
